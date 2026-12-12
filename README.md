@@ -1,69 +1,44 @@
-# EvilGPT — Native Android
+# EvilGPT Android
 
-This project is a native Android rebuild of the EvilGPT chat experience based on the supplied `EVIL-GPT2-new.zip` source archive.
+This is a native Android shell (Kotlin + Android Gradle Plugin) that opens the existing
+EvilGPT website at `https://www.evilgpt.cv/chat` in Android WebView.
+It deliberately reuses the live website so its existing HTML/CSS/JavaScript, icons,
+buttons, routes, Supabase authentication and chat UI remain the source of truth.
 
-## Native stack
+## Build automatically with GitHub Actions
 
-- Kotlin + Jetpack Compose (no WebView, PWA, or Trusted Web Activity)
-- Material 3 dark interface using the original EvilGPT black / green / red brand palette and supplied app icon
-- Supabase Auth REST endpoints for sign-in and sign-up
-- Supabase PostgREST for chat sessions and messages
-- Existing `evil-chat` Supabase Edge Function for AI generation and server-sent-event streaming
-- `get_public_ai_config` RPC for the live model list, with a fallback list from the existing web bundle
-- Gradle + GitHub Actions build pipeline
+1. Create a new GitHub repository.
+2. Upload **the contents of this folder** to the repository root (not the ZIP wrapper).
+3. Commit to `main` (or `master`).
+4. Open the repository's **Actions** tab.
+5. Open **Build EvilGPT Android APK**. Wait for the run to finish.
+6. Open the completed run and download the `EvilGPT-Android-APKs` artifact.
+   It contains:
+   - `app-debug.apk` — for testing.
+   - `app-release-unsigned.apk` — unsigned release build.
 
-## Current native screens and behaviours
+Every push to `main` or `master` triggers a new build. You can also run it manually
+from Actions → Build EvilGPT Android APK → Run workflow.
 
-- Sign in and create account
-- Native chat screen and EvilGPT branding
-- Model selector using the existing model IDs and live model configuration
-- Streaming assistant responses from the existing `evil-chat` function
-- Cloud chat history, create/open/rename/delete conversations, and favourites
-- Private chat mode (messages are not written to the chat history tables)
-- Native image picker and upload to the existing `chat-images` Supabase Storage bucket
-- Web-search and deep-think request toggles (the existing backend remains responsible for access/entitlement checks)
-- Session refresh using the Supabase refresh token
+## Important
 
-## Build with GitHub Actions
+- The app is a website-backed WebView wrapper, not a rewrite of the website as native
+  Android screens. This is the approach that preserves the website's existing UI and
+  behavior most faithfully.
+- Website updates deployed to the same website URL appear in the app automatically.
+- The provided Supabase SQL is backend setup; it is not embedded in the Android app.
+  Never put a Supabase `service_role` key or private AI-provider keys in Android code.
+- Push notifications delivered through the website's service worker may not work in
+  Android WebView. Native Firebase push support would need a separate server-side setup.
+- The release APK produced here is unsigned. To distribute it broadly or publish it,
+  configure signing secrets and a signing step in GitHub Actions.
+- Google sign-in/OAuth providers may open an external browser depending on provider
+  redirect configuration. Email/password flows remain inside the site where supported.
 
-1. Create or open the GitHub repository for this project.
-2. Push the contents of this folder to any branch (the workflow runs on all branches). For a safe first test, use a branch such as `native-rebuild` and keep the existing `main` branch untouched.
-3. Open **Actions → Android CI → Build and test native Android app**.
-4. When the workflow completes, open its run and download the `EvilGPT-native-debug-apk` artifact.
+## App identity
 
-The workflow installs Java 17, Android SDK platform 35, and Gradle 8.9, then runs:
-
-```bash
-gradle --no-daemon clean :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
-```
-
-The APK is generated at `app/build/outputs/apk/debug/app-debug.apk` and uploaded as a workflow artifact.
-
-## Local build
-
-Install JDK 17, Android SDK platform 35, and Gradle 8.9, then run:
-
-```bash
-gradle :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
-```
-
-You can override the Supabase endpoint and publishable key without editing source:
-
-```bash
-gradle -PSUPABASE_URL=https://YOUR_PROJECT.supabase.co -PSUPABASE_ANON_KEY=YOUR_PUBLISHABLE_KEY :app:assembleDebug
-```
-
-The default Supabase project URL and publishable/anon key are taken from the supplied public web app bundle. They are not AI-provider secrets. Never put service-role keys, provider API keys, SMTP passwords, or other private credentials in the APK or Git repository. AI provider credentials must remain on the server side.
-
-## Important parity notes
-
-This is the first native implementation pass, not a claim of complete feature parity with every page in the supplied website. The core authenticated chat flow, session history, model selection, private mode, and streaming are ported. General document/code-file attachments, read-aloud voice generation, push-notification registration, admin tools, billing/upgrade screens, referral flows, source citations rendering, and some advanced message actions still need dedicated native implementations and backend/device testing.
-
-The original archive included a `.env` file. It was deliberately excluded from this Android project. Do not upload that file to GitHub or bundle its contents into the APK. If the archive has been shared outside a trusted private environment, rotate the private API keys and mail-app password it contained.
-
-## Project identity
-
+- Name: EvilGPT
 - Application ID: `com.evilgpt.app`
-- App label: `EvilGPT`
-- Minimum Android: API 23 (Android 6.0)
-- Target / compile SDK: 35
+- Minimum Android: 6.0 (API 23)
+- Compile SDK: 35
+- Target SDK: 35

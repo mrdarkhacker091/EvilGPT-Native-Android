@@ -42,3 +42,14 @@ from Actions → Build EvilGPT Android APK → Run workflow.
 - Minimum Android: 6.0 (API 23)
 - Compile SDK: 35
 - Target SDK: 35
+
+## Native welcome and app menu
+
+- The app checks the existing `/chat` route first. If the website redirects an unauthenticated session to `/auth`, the native Evil GPT welcome screen is shown. A saved authenticated WebView session that remains on `/chat` opens directly into chat.
+- The welcome screen uses the existing Evil GPT launcher emblem and a black/turquoise visual palette. It offers **Log in or Sign up** only; it does not add a Google sign-in button.
+- The welcome footer links to Privacy Policy, Terms of Service, Cookie Policy and Contact.
+- A native menu button opens app settings with appearance, account, billing, legal, contact and selected general comparison-guide links.
+- The native appearance toggle changes the Android shell and system-bar appearance. The live website's own chat appearance remains controlled by the website's own appearance setting.
+- General product-comparison and model-information links are included. Adult-content and safety-bypass guide links are intentionally not included.
+
+The Android project source is provided; a full Gradle build/device test must still be run in GitHub Actions or Android Studio.

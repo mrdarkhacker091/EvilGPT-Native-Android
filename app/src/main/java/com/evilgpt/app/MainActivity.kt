@@ -45,8 +45,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Keep the app content below system bars on Android 15+ as well as older versions.
-        WindowCompat.setDecorFitsSystemWindows(window, false)
+        // Let Android lay out the WebView below the system bars.
+        // This prevents fixed website headers from drawing behind status icons.
+        WindowCompat.setDecorFitsSystemWindows(window, true)
         window.statusBarColor = android.graphics.Color.BLACK
         window.navigationBarColor = android.graphics.Color.BLACK
         WindowInsetsControllerCompat(window, window.decorView).apply {
@@ -141,16 +142,7 @@ class MainActivity : ComponentActivity() {
             })
         }
 
-        // Apply real system-bar insets to the WebView so the website cannot sit
-        // underneath the clock, network indicators, battery, or navigation bar.
-        ViewCompat.setOnApplyWindowInsetsListener(webView) { view, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            view.setPadding(0, bars.top, 0, bars.bottom)
-            insets
-        }
-
         setContentView(webView)
-        ViewCompat.requestApplyInsets(webView)
         if (savedInstanceState == null) {
             webView.loadUrl("$SITE_URL/chat")
         } else {

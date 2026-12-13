@@ -19,6 +19,10 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 
 class MainActivity : ComponentActivity() {
     private lateinit var webView: WebView
@@ -41,9 +45,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // Keep the app content below system bars on Android 15+ as well as older versions.
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = android.graphics.Color.BLACK
         window.navigationBarColor = android.graphics.Color.BLACK
-        window.decorView.systemUiVisibility = 0
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
 
         webView = WebView(this).apply {
             setBackgroundColor(android.graphics.Color.BLACK)
@@ -65,6 +74,11 @@ class MainActivity : ComponentActivity() {
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
 
             webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, url: String) {
+                    super.onPageFinished(view, url)
+                    injectDarkNotificationStyles(view)
+                }
+
                 override fun shouldOverrideUrlLoading(
                     view: WebView,
                     request: WebResourceRequest
@@ -127,7 +141,16 @@ class MainActivity : ComponentActivity() {
             })
         }
 
+        // Apply real system-bar insets to the WebView so the website cannot sit
+        // underneath the clock, network indicators, battery, or navigation bar.
+        ViewCompat.setOnApplyWindowInsetsListener(webView) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            view.setPadding(0, bars.top, 0, bars.bottom)
+            insets
+        }
+
         setContentView(webView)
+        ViewCompat.requestApplyInsets(webView)
         if (savedInstanceState == null) {
             webView.loadUrl("$SITE_URL/chat")
         } else {
@@ -139,6 +162,36 @@ class MainActivity : ComponentActivity() {
                 if (webView.canGoBack()) webView.goBack() else finish()
             }
         })
+    }
+
+    private fun injectDarkNotificationStyles(view: WebView) {
+        // The chat UI is hosted by the website. These styles cover common web
+        // toast/notification components without changing their behavior.
+        val css = """
+            [data-sonner-toast],
+            .Toastify__toast,
+            [data-radix-toast-root],
+            [role="status"].toast,
+            [role="alert"].toast {
+                background: #111827 !important;
+                color: #f9fafb !important;
+                border: 1px solid #263244 !important;
+                box-shadow: 0 8px 28px rgba(0, 0, 0, .45) !important;
+            }
+            [data-sonner-toast] *,
+            .Toastify__toast *,
+            [data-radix-toast-root] * {
+                color: #f9fafb !important;
+            }
+        """.trimIndent()
+        val escapedCss = css.replace("\\\\", "\\\\\\\\").replace("'", "\\\\'")
+        view.evaluateJavascript(
+            "(function(){var id='evilgpt-android-dark-notifications';" +
+                "var old=document.getElementById(id);if(old)old.remove();" +
+                "var s=document.createElement('style');s.id=id;s.textContent='$escapedCss';" +
+                "(document.head||document.documentElement).appendChild(s);})();",
+            null
+        )
     }
 
     private fun openExternal(uri: Uri) {

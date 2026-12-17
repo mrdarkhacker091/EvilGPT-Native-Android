@@ -83,8 +83,11 @@ class MainActivity : ComponentActivity() {
                     super.onPageFinished(view, url)
                     injectDarkNotificationStyles(view)
                     val path = Uri.parse(url).path.orEmpty().trimEnd('/')
-                    if (path == "/auth") {
-                        if (!openedFromWelcome) showWelcome() else showWelcome()
+                    if (path == "/auth" || path.startsWith("/auth/")) {
+                        // Keep the authentication page visible after the user taps Get Started.
+                        // Only show the native welcome screen when the initial /chat auth guard
+                        // redirects a logged-out user to /auth.
+                        if (openedFromWelcome) showWebApp() else showWelcome()
                     } else if (path == "/chat" || path.startsWith("/chat/")) {
                         showWebApp()
                         openedFromWelcome = false
@@ -153,38 +156,145 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun buildWelcomeScreen(): View {
-        val bg = if (isLightShell) Color.rgb(246, 250, 248) else Color.rgb(5, 8, 8)
+        val bg = if (isLightShell) Color.rgb(246, 250, 248) else Color.rgb(4, 7, 7)
         val fg = if (isLightShell) Color.rgb(15, 28, 25) else Color.WHITE
-        val muted = if (isLightShell) Color.rgb(85, 103, 97) else Color.rgb(164, 180, 174)
+        val muted = if (isLightShell) Color.rgb(103, 119, 113) else Color.rgb(157, 173, 168)
         val accent = Color.rgb(0, 224, 164)
-        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(26), dp(28), dp(26), dp(18)); setBackgroundColor(bg) }
-        val scroll = ScrollView(this).apply { isFillViewport = true }
-        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        val line = if (isLightShell) Color.rgb(205, 224, 216) else Color.rgb(28, 68, 57)
+
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(8), dp(24), dp(12))
+            setBackgroundColor(bg)
+        }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, dp(16), 0, dp(18))
+            minimumHeight = resources.displayMetrics.heightPixels - dp(88)
+        }
+
         val logo = ImageView(this).apply {
             setImageResource(com.evilgpt.app.R.mipmap.ic_launcher)
             scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "Evil GPT logo"
+            elevation = dp(5).toFloat()
         }
-        content.addView(logo, LinearLayout.LayoutParams(dp(112), dp(112)).apply { bottomMargin = dp(18) })
-        content.addView(label("EVIL GPT", 30, accent, true).apply { letterSpacing = .06f }, LinearLayout.LayoutParams(-2, -2))
-        content.addView(label("Your AI. Your ideas.\nOne powerful workspace.", 27, fg, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(18), 0, dp(12)) })
-        content.addView(label("Explore ideas, write, code, research and create with Evil GPT.", 15, muted, false).apply { gravity = Gravity.CENTER; setLineSpacing(dp(4).toFloat(), 1f) }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(30) })
-        val signIn = Button(this).apply {
-            text = "Log in or Sign up"; textSize = 16f; isAllCaps = false; setTextColor(Color.rgb(0, 25, 19)); typeface = Typeface.DEFAULT_BOLD
+        content.addView(logo, LinearLayout.LayoutParams(dp(124), dp(124)).apply { bottomMargin = dp(10) })
+
+        content.addView(label("EVIL GPT", 28, accent, true).apply {
+            gravity = Gravity.CENTER
+            letterSpacing = .10f
+        }, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(18) })
+
+        content.addView(label("Your AI. Your ideas.\nOne powerful workspace.", 27, fg, true).apply {
+            gravity = Gravity.CENTER
+            setLineSpacing(dp(3).toFloat(), 1f)
+        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+
+        content.addView(label("Write, code, research and create — all in one place.", 15, muted, false).apply {
+            gravity = Gravity.CENTER
+            setLineSpacing(dp(3).toFloat(), 1f)
+        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(22) })
+
+        val chips = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        listOf("Write & Code", "Research", "Create").forEachIndexed { index, text ->
+            val chip = TextView(this).apply {
+                this.text = text
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setTextColor(if (isLightShell) Color.rgb(0, 112, 82) else Color.rgb(133, 255, 218))
+                setPadding(dp(10), dp(9), dp(10), dp(9))
+                background = GradientDrawable().apply {
+                    setColor(if (isLightShell) Color.rgb(231, 247, 240) else Color.rgb(10, 24, 21))
+                    setStroke(dp(1), line)
+                    cornerRadius = dp(24).toFloat()
+                }
+            }
+            chips.addView(chip, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                if (index > 0) marginStart = dp(6)
+                if (index < 2) marginEnd = dp(6)
+            })
+        }
+        content.addView(chips, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(25) })
+
+        val valueCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = GradientDrawable().apply {
+                setColor(if (isLightShell) Color.rgb(237, 247, 242) else Color.rgb(12, 20, 18))
+                setStroke(dp(1), line)
+                cornerRadius = dp(18).toFloat()
+            }
+        }
+        valueCard.addView(label("One workspace. More ways to get things done.", 14, fg, true))
+        valueCard.addView(label("Turn questions into ideas, ideas into projects, and projects into results.", 12, muted, false).apply {
+            setPadding(0, dp(6), 0, 0)
+            setLineSpacing(dp(2).toFloat(), 1f)
+        })
+        content.addView(valueCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(24) })
+
+        val getStarted = Button(this).apply {
+            text = "Get Started"
+            textSize = 16f
+            isAllCaps = false
+            setTextColor(Color.rgb(0, 25, 19))
+            typeface = Typeface.DEFAULT_BOLD
             background = rounded(accent, 100)
-            setOnClickListener { openedFromWelcome = true; webView.visibility = View.VISIBLE; welcome.visibility = View.GONE; webView.loadUrl("$SITE_URL/auth") }
+            setOnClickListener {
+                openedFromWelcome = true
+                welcome.visibility = View.GONE
+                webView.visibility = View.VISIBLE
+                webView.loadUrl("$SITE_URL/auth")
+            }
         }
-        content.addView(signIn, LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(14) })
-        content.addView(label("Use your existing Evil GPT account", 13, muted, false).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(26) })
-        content.addView(label("LEGAL", 11, accent, true).apply { letterSpacing = .18f; gravity = Gravity.CENTER }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
-        val legal = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
-        listOf("Privacy Policy" to "$SITE_URL/privacy-policy", "Terms of Service" to "$SITE_URL/terms-of-service", "Cookie Policy" to "$SITE_URL/cookie-policy", "Contact" to "$SITE_URL/contact").forEach { (name, url) ->
-            val item = label(name, 14, muted, false).apply { gravity = Gravity.CENTER; setPadding(dp(8), dp(7), dp(8), dp(7)); setOnClickListener { openExternal(Uri.parse(url)) } }
-            legal.addView(item, LinearLayout.LayoutParams(-1, -2))
+        content.addView(getStarted, LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(12) })
+
+        val login = label("Already have an account?  Log in", 14, fg, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(10), dp(10), dp(14))
+            setOnClickListener {
+                openedFromWelcome = true
+                welcome.visibility = View.GONE
+                webView.visibility = View.VISIBLE
+                webView.loadUrl("$SITE_URL/auth")
+            }
         }
-        content.addView(legal)
-        scroll.addView(content)
+        content.addView(login, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(18) })
+
+        val legalRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        listOf(
+            "Privacy" to "$SITE_URL/privacy-policy",
+            "Terms" to "$SITE_URL/terms-of-service",
+            "Cookies" to "$SITE_URL/cookie-policy",
+            "Contact" to "$SITE_URL/contact"
+        ).forEachIndexed { index, pair ->
+            val link = label(pair.first, 11, muted, false).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(4), dp(5), dp(4), dp(5))
+                setOnClickListener { openExternal(Uri.parse(pair.second)) }
+            }
+            legalRow.addView(link, LinearLayout.LayoutParams(0, -2, 1f))
+            if (index < 3) legalRow.addView(label("·", 12, muted, false).apply { gravity = Gravity.CENTER })
+        }
+        content.addView(legalRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        content.addView(label("EVIL GPT  •  AI WORKSPACE", 10, muted, true).apply {
+            gravity = Gravity.CENTER
+            letterSpacing = .08f
+        })
+
+        scroll.addView(content, ScrollView.LayoutParams(-1, -1))
         page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        page.addView(label("EVIL GPT  •  AI WORKSPACE", 10, muted, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(12), 0, 0) })
         return page
     }
 
@@ -198,21 +308,11 @@ class MainActivity : ComponentActivity() {
 
     private fun showWebApp() {
         runOnUiThread {
+            // Never place a native floating control over the website's own chat header.
+            root.findViewWithTag<View>("evil-native-menu")?.let { root.removeView(it) }
             welcome.visibility = View.GONE
             webView.visibility = View.VISIBLE
-            installMenuButton()
         }
-    }
-
-    private fun installMenuButton() {
-        if (root.findViewWithTag<View>("evil-native-menu") != null) return
-        val menu = TextView(this).apply {
-            tag = "evil-native-menu"; text = "☰"; textSize = 22f; gravity = Gravity.CENTER
-            setTextColor(Color.WHITE); background = rounded(Color.rgb(35, 42, 40), 100)
-            elevation = dp(8).toFloat(); setOnClickListener { showSettings() }
-        }
-        val params = FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP or Gravity.END).apply { topMargin = dp(10); marginEnd = dp(14) }
-        root.addView(menu, params)
     }
 
     private fun showSettings() {

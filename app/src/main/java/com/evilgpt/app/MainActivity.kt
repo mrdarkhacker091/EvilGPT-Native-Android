@@ -2,6 +2,7 @@ package com.evilgpt.app
 
 import android.annotation.SuppressLint
 import android.app.AlertDialog
+import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Color
@@ -9,6 +10,8 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
+import android.os.Environment
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -26,6 +29,10 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
@@ -39,6 +46,8 @@ class MainActivity : ComponentActivity() {
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var isLightShell = false
     private var openedFromWelcome = false
+    private var updateRequired = false
+    private val networkExecutor = Executors.newSingleThreadExecutor()
 
     private val filePicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val callback = filePathCallback
@@ -138,21 +147,177 @@ class MainActivity : ComponentActivity() {
         root.addView(welcome, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
 
-        // Probe /chat first: the website's existing auth guard sends logged-out users to /auth.
-        // A valid saved WebView session remains on /chat and skips the welcome screen.
+        checkMandatoryUpdate { update ->
+            if (update != null && currentVersionCode() < update.minimumVersionCode) {
+                updateRequired = true
+                showMandatoryUpdate(update)
+            } else {
+                launchMainExperience(savedInstanceState)
+            }
+        }
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (updateRequired) {
+                    // The old app remains locked until the required version is installed.
+                    return
+                } else if (welcome.visibility == View.VISIBLE) { finish() }
+                else if (webView.canGoBack()) webView.goBack() else showWelcome()
+            }
+        })
+    }
+
+
+    private data class UpdateInfo(
+        val latestVersionName: String,
+        val minimumVersionCode: Long,
+        val apkUrl: String,
+        val releaseNotes: String
+    )
+
+    @Suppress("DEPRECATION")
+    private fun currentVersionCode(): Long {
+        return try {
+            val info = packageManager.getPackageInfo(packageName, 0)
+            if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+        } catch (_: Exception) { 1L }
+    }
+
+    private fun checkMandatoryUpdate(done: (UpdateInfo?) -> Unit) {
+        networkExecutor.execute {
+            var result: UpdateInfo? = null
+            try {
+                val connection = (URL("$SITE_URL/update/version.json").openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 7000
+                    readTimeout = 7000
+                    requestMethod = "GET"
+                    setRequestProperty("Cache-Control", "no-cache")
+                }
+                try {
+                    if (connection.responseCode in 200..299) {
+                        val body = connection.inputStream.bufferedReader().use { it.readText() }
+                        val json = JSONObject(body)
+                        result = UpdateInfo(
+                            json.optString("latestVersionName", "Latest"),
+                            json.optLong("minimumVersionCode", 1L),
+                            json.optString("apkUrl", "$SITE_URL/evilgpt.apk"),
+                            json.optString("releaseNotes", "A newer version of Evil GPT is ready.")
+                        )
+                    }
+                } finally { connection.disconnect() }
+            } catch (_: Exception) {
+                // A temporary network/server problem must not lock users out of the app.
+            }
+            runOnUiThread { done(result) }
+        }
+    }
+
+    private fun launchMainExperience(savedInstanceState: Bundle?) {
         if (savedInstanceState != null) {
             webView.restoreState(savedInstanceState)
             webView.postDelayed({ if (webView.url?.contains("/chat") == true) showWebApp() }, 350)
         } else {
             webView.loadUrl("$SITE_URL/chat")
         }
+    }
 
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (welcome.visibility == View.VISIBLE) { finish() }
-                else if (webView.canGoBack()) webView.goBack() else showWelcome()
+    private fun showMandatoryUpdate(info: UpdateInfo) {
+        val prefs = getSharedPreferences("evilgpt_update", MODE_PRIVATE)
+        val hasSeen = prefs.getBoolean("has_seen_required_update", false)
+        prefs.edit().putBoolean("has_seen_required_update", true).apply()
+
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(28), dp(30), dp(28), dp(24))
+            setBackgroundColor(Color.rgb(3, 8, 7))
+        }
+        val logo = ImageView(this).apply {
+            setImageResource(com.evilgpt.app.R.mipmap.ic_launcher)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "Evil GPT Christmas logo"
+        }
+        page.addView(logo, LinearLayout.LayoutParams(dp(148), dp(148)).apply { bottomMargin = dp(18) })
+        page.addView(label("EVIL GPT", 28, Color.rgb(0, 224, 164), true).apply {
+            gravity = Gravity.CENTER
+            letterSpacing = .12f
+        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        page.addView(label("A newer version is ready.", 24, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        page.addView(label("This version is out of date. Update Evil GPT to continue using the app.", 15, Color.rgb(169, 188, 181), false).apply {
+            gravity = Gravity.CENTER
+            setLineSpacing(dp(3).toFloat(), 1f)
+        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
+        page.addView(label("Version ${info.latestVersionName}", 13, Color.rgb(0, 224, 164), true).apply {
+            gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        page.addView(label(info.releaseNotes, 13, Color.rgb(151, 168, 162), false).apply {
+            gravity = Gravity.CENTER
+            setLineSpacing(dp(2).toFloat(), 1f)
+        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(24) })
+
+        val updateButton = Button(this).apply {
+            text = "Update Now"
+            isAllCaps = false
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(0, 25, 19))
+            background = rounded(Color.rgb(0, 224, 164), 100)
+            setOnClickListener { downloadLatestApk(info.apkUrl) }
+        }
+        page.addView(updateButton, LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(12) })
+        val websiteButton = TextView(this).apply {
+            text = "Open update page"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(0, 224, 164))
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            setOnClickListener { openExternal(Uri.parse("$SITE_URL/update")) }
+        }
+        page.addView(websiteButton, LinearLayout.LayoutParams(-1, -2))
+        page.addView(label("EVIL GPT  •  CREATED BY MR DARK HACKER", 10, Color.rgb(103, 126, 117), true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(28), 0, 0)
+        }, LinearLayout.LayoutParams(-1, -2))
+
+        root.removeAllViews()
+        root.addView(page, FrameLayout.LayoutParams(-1, -1))
+        if (hasSeen) {
+            val reminder = TextView(this).apply {
+                text = "Dude.... Just upgrade"
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                setPadding(dp(18), dp(11), dp(18), dp(11))
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(25, 38, 34))
+                    setStroke(dp(1), Color.rgb(0, 224, 164))
+                    cornerRadius = dp(24).toFloat()
+                }
+                elevation = dp(8).toFloat()
             }
-        })
+            val params = FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+                bottomMargin = dp(28)
+            }
+            root.addView(reminder, params)
+            reminder.postDelayed({ (reminder.parent as? ViewGroup)?.removeView(reminder) }, 5000)
+        }
+    }
+
+    private fun downloadLatestApk(apkUrl: String) {
+        try {
+            val request = DownloadManager.Request(Uri.parse(apkUrl))
+                .setTitle("EvilGPT update")
+                .setDescription("Downloading the latest Evil GPT APK")
+                .setMimeType("application/vnd.android.package-archive")
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "evilgpt.apk")
+            (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
+            Toast.makeText(this, "Download started. Open the completed download to install.", Toast.LENGTH_LONG).show()
+        } catch (_: Exception) {
+            openExternal(Uri.parse("$SITE_URL/evilgpt.apk"))
+        }
     }
 
     private fun buildWelcomeScreen(): View {
@@ -173,8 +338,8 @@ class MainActivity : ComponentActivity() {
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(0, dp(16), 0, dp(18))
+            gravity = Gravity.CENTER
+            setPadding(0, dp(18), 0, dp(18))
             minimumHeight = resources.displayMetrics.heightPixels - dp(88)
         }
 
@@ -185,6 +350,12 @@ class MainActivity : ComponentActivity() {
             elevation = dp(5).toFloat()
         }
         content.addView(logo, LinearLayout.LayoutParams(dp(124), dp(124)).apply { bottomMargin = dp(10) })
+        android.animation.ObjectAnimator.ofFloat(logo, View.ALPHA, 0.88f, 1f).apply {
+            duration = 1500
+            repeatMode = android.animation.ValueAnimator.REVERSE
+            repeatCount = android.animation.ValueAnimator.INFINITE
+            start()
+        }
 
         content.addView(label("EVIL GPT", 28, accent, true).apply {
             gravity = Gravity.CENTER
@@ -196,7 +367,7 @@ class MainActivity : ComponentActivity() {
             setLineSpacing(dp(3).toFloat(), 1f)
         }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
 
-        content.addView(label("Write, code, research and create — all in one place.", 15, muted, false).apply {
+        content.addView(label("Your creative and technical workspace — from first thought to finished project.", 15, muted, false).apply {
             gravity = Gravity.CENTER
             setLineSpacing(dp(3).toFloat(), 1f)
         }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(22) })
@@ -292,6 +463,11 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.CENTER
             letterSpacing = .08f
         })
+        content.addView(label("Created by Mr Dark Hacker  ·  Contact", 10, muted, false).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, 0)
+            setOnClickListener { openExternal(Uri.parse("https://wa.me/2349014764711")) }
+        })
 
         scroll.addView(content, FrameLayout.LayoutParams(-1, -1))
         page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -383,7 +559,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) { webView.saveState(outState); super.onSaveInstanceState(outState) }
-    override fun onDestroy() { filePathCallback?.onReceiveValue(null); filePathCallback = null; webView.destroy(); super.onDestroy() }
+    override fun onDestroy() { networkExecutor.shutdownNow(); filePathCallback?.onReceiveValue(null); filePathCallback = null; webView.destroy(); super.onDestroy() }
 
     companion object {
         private const val SITE_URL = "https://www.evilgpt.cv"

@@ -53,3 +53,20 @@ from Actions → Build EvilGPT Android APK → Run workflow.
 - General product-comparison and model-information links are included. Adult-content and safety-bypass guide links are intentionally not included.
 
 The Android project source is provided; a full Gradle build/device test must still be run in GitHub Actions or Android Studio.
+
+
+## Mandatory version check and website update page
+
+The app checks `https://www.evilgpt.cv/update/version.json` on launch. If
+`minimumVersionCode` is greater than the installed app version, it shows a
+full-screen update-required screen and keeps the old app features locked.
+On subsequent launches, a five-second reminder says: "Dude.... Just upgrade".
+
+The companion website page is included in `website-update-page/public/`.
+Deploy its contents to the website's public/static directory and upload the
+signed release APK to the website root as `evilgpt.apk`. See
+`website-update-page/README.md` for the release steps.
+
+The app uses Android DownloadManager to download the APK with a system
+notification. Android still requires the user to approve installation; an
+ordinary app cannot silently replace itself.

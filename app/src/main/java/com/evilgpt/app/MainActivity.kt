@@ -293,7 +293,7 @@ class MainActivity : ComponentActivity() {
             letterSpacing = .08f
         })
 
-        scroll.addView(content, ScrollView.LayoutParams(-1, -1))
+        scroll.addView(content, FrameLayout.LayoutParams(-1, -1))
         page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         return page
     }
